@@ -1,0 +1,5 @@
+{
+  "worktree_root": "../worktrees",
+  "branch_prefix": "exp/",
+  "default_base": "HEAD"
+}
