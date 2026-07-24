@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Remove a worktree created by wt-new.
+set -euo pipefail
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=../lib/wt-common.sh
+. "$script_dir/../lib/wt-common.sh"
+
+usage() {
+  cat <<'EOF'
+usage: wt-rm <name> [--force] [--delete-branch]
+
+Removes <worktree_root>/<name>. Dirty worktrees are kept unless --force is
+given. Pass --delete-branch to also drop <branch_prefix><name>.
+EOF
+}
+
+main() {
+  local name=""
+  local force=0
+  local delete_branch=0
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -h|--help) usage; return 0 ;;
+      --force) force=1; shift ;;
+      --delete-branch) delete_branch=1; shift ;;
+      -*) wt_die "unknown flag: $1" ;;
+      *)
+        [ -z "$name" ] || wt_die "only one name may be given"
+        name="$1"
+        shift
+        ;;
+    esac
+  done
+
+  wt_require_git
+  name="$(wt_validate_name "$name")"
+
+  local path branch
+  path="$(wt_worktree_path "$name")"
+  branch="$(wt_branch_for "$name")"
+
+  if [ ! -d "$path" ]; then
+    git worktree prune
+    wt_die "no worktree at $path"
+  fi
+
+  if [ "$force" -eq 0 ] && [ -e "$path/.git" ]; then
+    if [ -n "$(git -C "$path" status --porcelain 2>/dev/null)" ]; then
+      wt_die "worktree has uncommitted changes; rerun with --force"
+    fi
+  fi
+
+  if [ "$force" -eq 1 ]; then
+    git worktree remove --force "$path"
+  else
+    git worktree remove "$path"
+  fi
+  git worktree prune
+
+  if [ "$delete_branch" -eq 1 ] && git show-ref --verify --quiet "refs/heads/$branch"; then
+    git branch -D "$branch" >/dev/null
+    wt_note "deleted branch $branch"
+  fi
+
+  wt_note "removed $path"
+}
+
+main "$@"
